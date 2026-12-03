@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="screen-orientation" content="landscape">
+<meta name="theme-color" content="#040840">
+<title>WE ARE NEWLANDS!</title>
+<link rel="stylesheet" href="css/fonts.css">
+<link rel="stylesheet" href="css/site.css">
+</head>
+<body>
+
+<!-- 화면 전체 뒤에 깔리는 우주 -->
+<div id="space" aria-hidden="true">
+  <canvas id="nebula"></canvas>
+  <canvas id="stars"></canvas>
+  <div id="space-dim"></div>
+</div>
+
+<!-- ========== 로딩 화면 (처음 열 때) ========== -->
+<div id="loading" role="status" aria-live="polite">
+  <div class="load-center">
+    <!-- 「니베리우스」호 선체 실루엣 -->
+    <svg class="load-ship" viewBox="-60 120 1600 1700" aria-hidden="true">
+      <path d="M160 213 L32 436 L44 777 L740 1671 L990 1719 L1437 1582 L1320 1234 L1114 1080 L1170 833 L390 206 Z"/>
+    </svg>
+    <p class="load-kicker" id="load-kicker">「니베리우스」호 항로 계산 중</p>
+  </div>
+  <!-- 하단 로딩 바 -->
+  <div class="load-foot">
+    <p class="load-num">LOADING <span id="load-pct">0</span>%</p>
+    <div class="load-bar"><span id="load-fill"></span></div>
+  </div>
+</div>
+
+<!-- ========== 시작 화면 (시안 B: 행성 지평선 + 로고 + 가로 띠) ========== -->
+<section id="title" class="screen" hidden>
+  <div class="sun" aria-hidden="true"></div>
+  <div class="planet" aria-hidden="true"></div>
+  <div class="center">
+    <!-- 타이틀 로고: img/voyage-log.webp(별바다 항해일지) 그림. 그림을 못 불러오면 아래 글자 로고가 나옵니다 -->
+    <h1 class="logo" id="title-logo">
+      <img class="logo-img" src="img/voyage-log.webp" alt="별바다 항해일지" hidden
+           onload="this.hidden = false; this.nextElementSibling.hidden = true;">
+      <span>WE ARE NEWLANDS!</span>
+    </h1>
+    <!-- 로고 아래 장식 띠: 양쪽으로 흐려지는 선 + 가운데 반짝이는 별 + 작은 마름모 -->
+    <div class="bar" aria-hidden="true"><i class="bar-dot"></i><i class="bar-star"></i><i class="bar-dot"></i></div>
+  </div>
+  <button type="button" id="start" tabindex="-1">TAP TO START</button>
+  <p class="corner-l">VER 0.1</p>
+  <p class="corner-r">© NEWLANDS</p>
+  <button type="button" class="open-settings corner" aria-label="설정" title="설정">⚙</button>
+</section>
+
+<!-- ========== 메인 메뉴 ========== -->
+<section id="menu" class="screen" hidden>
+  <svg class="menu-ship" viewBox="-60 120 1600 1700" aria-hidden="true">
+    <path class="hull" d="M160 213 L32 436 L44 777 L740 1671 L990 1719 L1437 1582 L1320 1234 L1114 1080 L1170 833 L390 206 Z"/>
+  </svg>
+  <p class="kicker">「니베리우스」호 승선 기록</p>
+  <h2 class="logo small">메인 메뉴</h2>
+  <nav class="menu-list" aria-label="메인 메뉴">
+    <button type="button" data-go="map"><b>01</b><span>선내 지도</span><small>「니베리우스」호의 구역을 둘러봅니다</small></button>
+    <button type="button" data-go="crew"><b>02</b><span>선원 목록</span><small>배에 오른 사람들</small></button>
+    <button type="button" data-go="lore"><b>03</b><span>항해 기록</span><small>이 세계에 대하여</small></button>
+  </nav>
+  <button type="button" id="to-title" class="corner-back">◀ 처음 화면으로</button>
+  <button type="button" class="open-settings corner" aria-label="설정" title="설정">⚙</button>
+</section>
+
+<!-- ========== 본 화면 ========== -->
+<div id="app" hidden>
+  <header>
+    <button type="button" id="to-menu">☰ 메뉴</button>
+    <h1>「니베리우스」</h1>
+    <nav id="tabs" aria-label="화면 바꾸기">
+      <button type="button" data-go="map">선내 지도</button>
+      <button type="button" data-go="crew">선원 목록</button>
+      <button type="button" data-go="lore">항해 기록</button>
+    </nav>
+    <button type="button" class="open-settings" aria-label="설정" title="설정">⚙</button>
+  </header>
+
+  <!-- 선내 지도: map.html 을 그대로 불러옴 -->
+  <main id="view-map" class="view" hidden>
+    <iframe id="map-frame" title="「니베리우스」호 선내 지도"></iframe>
+  </main>
+
+  <!-- 선원 목록 -->
+  <main id="view-crew" class="view crew-view" hidden>
+    <div class="stage" id="crew-stage">
+      <p class="stage-title">선원 목록 <span id="crew-count"></span>
+        <span id="live-badge" class="live-badge" hidden title="선원 프로필 만들기에서 저장하지 않은 작업을 보여 주는 중 (이 브라우저에서만 보여요)">● 작업 중인 내용</span></p>
+      <ul id="crew-grid"></ul>
+    </div>
+    <!-- 카드를 누르면 나오는 선원 상세 페이지 (js/crew-profile.js 가 채움) -->
+    <section id="crew-detail" aria-label="선원 상세" hidden></section>
+  </main>
+
+  <!-- 항해 기록 (세계관) -->
+  <main id="view-lore" class="view split" hidden>
+    <div class="stage">
+      <article id="lore-page"></article>
+    </div>
+    <aside>
+      <!-- 제목·소개는 data.js 의 LORE_INTRO 로 바뀜 (만들기 도구 → 항해 기록 → 목록 위 소개 문구) -->
+      <h2 id="lore-intro-title">항해 기록</h2>
+      <p id="lore-intro-text">「니베리우스」호와 별바다 해역에 대해 남겨진 기록들.</p>
+      <ul class="list" id="lore-list"></ul>
+    </aside>
+  </main>
+</div>
+
+<!-- ========== 설정 창 ========== -->
+<div id="settings" hidden>
+  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="panel-head">
+      <h2 id="settings-title">설정</h2>
+      <button type="button" class="close" aria-label="설정 닫기">✕</button>
+    </div>
+    <div class="panel-body">
+      <p class="group">소리</p>
+      <div id="volumes"></div>
+      <p class="group">화면</p>
+      <div class="row switch-row">
+        <span class="label">화면 효과 줄이기<small>워프·흔들림·깜빡임 같은 움직임을 줄여요</small></span>
+        <button type="button" class="switch" id="calm" aria-pressed="false">꺼짐</button>
+      </div>
+    </div>
+    <div class="panel-foot">
+      <button type="button" id="reset">기본값으로</button>
+      <button type="button" id="settings-done">확인</button>
+    </div>
+  </div>
+</div>
+
+<!-- 음악 플레이어 (레코드판): 곡 목록은 data.js 의 MUSIC, 선원 프로필 만들기의 [음악] 탭에서 고칠 수 있어요 -->
+<div id="player" hidden></div>
+
+<div id="flash" aria-hidden="true"></div>
+
+<!-- 모바일 세로 화면일 때: 가로로 돌려 달라는 안내 (가로 전용) -->
+<div id="rotate" role="alert" aria-live="assertive">
+  <svg class="rotate-phone" viewBox="0 0 80 80" aria-hidden="true">
+    <rect x="26" y="8" width="28" height="50" rx="4"/>
+    <circle cx="40" cy="51" r="2.2"/>
+  </svg>
+  <p class="rotate-title">화면을 가로로 돌려 주세요</p>
+  <p class="rotate-sub">「니베리우스」호는 가로 화면에서만 항해할 수 있어요</p>
+</div>
+<!-- 배경음악: data.js 의 MUSIC 첫 곡으로 바뀝니다 (MUSIC 이 없으면 bgm.mp3) -->
+<audio id="bgm" src="bgm.mp3" loop preload="auto"></audio>
+
+<script src="js/data.js"></script>
+<script src="js/sound.js"></script>
+<script src="js/record-player.js"></script>
+<script src="js/space.js"></script>
+<script src="js/crew-profile.js"></script>
+<script src="js/site.js"></script>
+</body>
+</html>

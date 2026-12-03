@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>만들기 도구 · WE ARE NEWLANDS!</title>
+<link rel="stylesheet" href="css/fonts.css">
+<link rel="stylesheet" href="css/site.css">
+<link rel="stylesheet" href="css/crew-maker.css">
+</head>
+<body class="maker">
+
+<header>
+  <h1>WE ARE NEWLANDS! 만들기</h1>
+  <span id="status" class="status" aria-live="polite"></span>
+  <div class="head-actions">
+    <span id="folder" class="folder" hidden>
+      <span class="folder-name" title="저장하는 프로젝트 폴더">📁 <b id="folder-name"></b></span>
+      <label class="auto"><input type="checkbox" id="auto-save"> 자동 저장</label>
+      <button type="button" id="folder-change" class="quiet">폴더 바꾸기</button>
+    </span>
+    <button type="button" id="copy-code" title="STAR_TYPES·CREW 코드를 복사해서 data.js에 직접 붙여 넣기">코드 복사</button>
+    <button type="button" id="save-file" class="primary">data.js 저장</button>
+  </div>
+</header>
+
+<!-- 탭: 캐릭터 / 음악 -->
+<nav class="mode-tabs" role="tablist" aria-label="만들 것 고르기">
+  <button type="button" role="tab" id="tab-crew" data-mode="crew" aria-selected="true" aria-controls="crew-body">
+    <span class="mt-icon" aria-hidden="true">✦</span> 캐릭터 <small>선원 프로필·별자리·대사</small></button>
+  <button type="button" role="tab" id="tab-music" data-mode="music" aria-selected="false" aria-controls="music-body" tabindex="-1">
+    <span class="mt-icon" aria-hidden="true">♪</span> 음악 <small>레코드판 플레이어</small></button>
+  <button type="button" role="tab" id="tab-lore" data-mode="lore" aria-selected="false" aria-controls="lore-body" tabindex="-1">
+    <span class="mt-icon" aria-hidden="true">✎</span> 항해 기록 <small>세계관</small></button>
+</nav>
+
+<!-- 저장 안 한 작업이 남아 있을 때 -->
+<div id="draft-bar" class="draft-bar" hidden>
+  <span>저장하지 않은 작업이 남아 있어요.</span>
+  <button type="button" id="draft-keep">이어서 하기</button>
+  <button type="button" id="draft-drop">data.js 내용으로 새로 시작</button>
+</div>
+
+<div class="maker-body" id="crew-body" role="tabpanel" aria-labelledby="tab-crew">
+  <!-- 왼쪽: 선원 목록 -->
+  <nav class="col roster" aria-label="선원 목록">
+    <div class="col-head">
+      <h2>선원 <span id="roster-count"></span></h2>
+      <button type="button" id="add" class="primary">＋ 새 선원</button>
+    </div>
+    <ol id="roster"></ol>
+  </nav>
+
+  <!-- 가운데: 입력 -->
+  <form class="col editor" id="editor" autocomplete="off" onsubmit="return false">
+    <div class="col-head">
+      <h2 id="editor-title">프로필</h2>
+      <div class="tools">
+        <button type="button" id="move-up" title="위로 (번호 앞당기기)" aria-label="위로">↑</button>
+        <button type="button" id="move-down" title="아래로 (번호 늦추기)" aria-label="아래로">↓</button>
+        <button type="button" id="dup" title="복제">복제</button>
+        <button type="button" id="del" class="danger" title="삭제">삭제</button>
+      </div>
+    </div>
+
+    <div class="field-pair">
+      <label class="field">
+        <span>이름</span>
+        <input id="f-name" maxlength="40" placeholder="예: 선장">
+      </label>
+      <label class="field">
+        <span>영문 이름·별칭 <small>상세 페이지 뒤에 크게</small></span>
+        <input id="f-en" maxlength="40" placeholder="예: CAPTAIN">
+      </label>
+    </div>
+    <div class="field-pair">
+      <div class="field">
+        <span>별의 종류 <small>이름 옆·카드에 표로 나와요</small></span>
+        <div class="type-pick">
+          <select id="f-star" aria-label="별의 종류"></select>
+          <button type="button" id="star-manage" title="별의 종류 추가·고치기">종류 관리</button>
+        </div>
+      </div>
+      <label class="field">
+        <span>직책</span>
+        <input id="f-role" maxlength="60" placeholder="예: 「니베리우스」호 선장">
+      </label>
+    </div>
+
+    <div class="field">
+      <span>키워드 <small>이름 아래 작은 표로 나와요 (Enter 로 다음 키워드)</small></span>
+      <div id="tags" class="lines-edit tags-edit"></div>
+      <div class="fact-add">
+        <button type="button" id="tag-add">＋ 키워드 추가</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <span>카드 색</span>
+      <div class="colors">
+        <div id="swatches" class="swatches" role="group" aria-label="추천 색"></div>
+        <input type="color" id="f-color" aria-label="직접 고르기" title="직접 고르기">
+        <input id="f-color-text" class="hex" maxlength="7" aria-label="색 코드">
+      </div>
+    </div>
+
+    <div class="field img-field" data-key="img">
+      <span>프로필 일러스트 <small>선원 목록 카드에 나와요 (세로 3:4 추천)</small></span>
+      <div class="img-row">
+        <span class="thumb" aria-hidden="true"></span>
+        <input id="f-img" placeholder="img/선장_프로필.png">
+        <label class="file-btn">파일 고르기<input type="file" accept="image/*" hidden></label>
+        <button type="button" class="img-clear" title="지우기">지우기</button>
+      </div>
+      <small class="note"></small>
+    </div>
+
+    <div class="field img-field" data-key="stand">
+      <span>스탠딩 일러스트 <small>카드를 눌렀을 때 상세 페이지에 크게 나와요 (투명 배경 PNG 추천)</small></span>
+      <div class="img-row">
+        <span class="thumb tall" aria-hidden="true"></span>
+        <input id="f-stand" placeholder="img/선장_스탠딩.png">
+        <label class="file-btn">파일 고르기<input type="file" accept="image/*" hidden></label>
+        <button type="button" class="img-clear" title="지우기">지우기</button>
+      </div>
+      <small class="note"></small>
+    </div>
+
+    <label class="field">
+      <span>주로 머무는 구역 <small>고르면 "선내 지도에서 보기" 버튼이 생겨요</small></span>
+      <select id="f-area">
+        <option value="">(없음)</option>
+        <option>무역·경제구역</option>
+        <option>「호텔 노바」</option>
+        <option>생활구역</option>
+        <option>연구구역</option>
+      </select>
+    </label>
+
+    <label class="field">
+      <span>소개 <small id="desc-count"></small></span>
+      <textarea id="f-desc" rows="6" placeholder="이 선원은 어떤 사람인가요?"></textarea>
+    </label>
+
+    <div class="field">
+      <span>추가 정보</span>
+      <div id="facts" class="facts-edit"></div>
+      <div class="fact-add">
+        <button type="button" id="fact-add">＋ 항목 추가</button>
+        <span class="quick" id="fact-quick"></span>
+      </div>
+    </div>
+
+    <div class="field">
+      <span>대사 <small>상세 페이지 대사창에 한 글자씩 나와요. 첫 번째 대사는 페이지가 열리자마자</small></span>
+      <div id="lines" class="lines-edit"></div>
+      <div class="fact-add">
+        <button type="button" id="line-add">＋ 대사 추가</button>
+        <span class="quick" id="line-quick"></span>
+      </div>
+    </div>
+
+    <div class="field">
+      <span>목소리 <small>대사가 한 글자씩 나올 때마다 나는 소리</small></span>
+      <div class="voice-edit">
+        <div class="quick voice-presets" id="v-presets" role="group" aria-label="목소리 예시"></div>
+        <div class="v-file">
+          <span class="v-file-label">소리 파일 <small>짧은 소리 하나 (wav·mp3·ogg). 넣으면 아래 높이·모양·길이 대신 이 파일이 나와요</small></span>
+          <div class="img-row">
+            <span class="thumb m-note-icon" aria-hidden="true">♪</span>
+            <input id="v-src" placeholder="sound/목소리.wav" aria-label="소리 파일 경로">
+            <label class="file-btn">파일 고르기<input type="file" id="v-file" accept="audio/*" hidden></label>
+            <button type="button" id="v-src-clear" class="img-clear" title="지우기">지우기</button>
+          </div>
+          <small class="note" id="v-src-note"></small>
+        </div>
+        <label class="sky-row v-synth"><span>높이</span>
+          <input type="range" id="v-pitch" min="80" max="3000" step="10"><output id="v-pitch-out"></output></label>
+        <label class="sky-row"><span>흔들림</span>
+          <input type="range" id="v-range" min="0" max="1000" step="10"><output id="v-range-out"></output></label>
+        <div class="sky-row v-synth"><span>소리 모양</span>
+          <div class="seg" id="v-wave" role="group" aria-label="소리 모양">
+            <button type="button" data-v="sine">부드럽게</button>
+            <button type="button" data-v="triangle">맑게</button>
+            <button type="button" data-v="square">삑삑</button>
+            <button type="button" data-v="sawtooth">거칠게</button>
+          </div></div>
+        <label class="sky-row v-synth"><span>소리 길이</span>
+          <input type="range" id="v-len" min="10" max="200" step="5"><output id="v-len-out"></output></label>
+        <label class="sky-row"><span>크기</span>
+          <input type="range" id="v-vol" min="0" max="100" step="1"><output id="v-vol-out"></output></label>
+        <div class="sky-row"><span>소리 간격</span>
+          <div class="seg" id="v-every" role="group" aria-label="몇 글자마다 소리">
+            <button type="button" data-v="1">매 글자</button>
+            <button type="button" data-v="2">2글자마다</button>
+            <button type="button" data-v="3">3글자마다</button>
+            <button type="button" data-v="4">4글자마다</button>
+            <button type="button" data-v="0">소리 없음</button>
+          </div></div>
+        <label class="sky-row"><span>글자 속도</span>
+          <input type="range" id="v-speed" min="10" max="150" step="2"><output id="v-speed-out"></output></label>
+        <div class="sky-btns">
+          <button type="button" id="v-test" title="대사창 미리보기에서 들어 보기">▶ 들어 보기</button>
+          <button type="button" id="v-reset">기본 목소리로</button>
+        </div>
+      </div>
+      <small class="note" id="v-note"></small>
+    </div>
+
+    <div class="field">
+      <span>별자리 <small>상세 페이지에서 캐릭터 뒤를 천천히 공전해요</small></span>
+      <div class="sky-edit">
+        <div class="sky-pad-wrap">
+          <svg id="sky-pad" class="sky-pad" viewBox="-112 -112 224 224" tabindex="0" role="application"
+               aria-label="별자리 그리기판. 빈 곳을 누르면 별 추가, 별을 끌면 이동, Delete 로 지우기"></svg>
+          <div class="sky-sel" id="sky-sel" hidden>
+            <span>선택한 별</span>
+            <button type="button" data-size="1">작게</button>
+            <button type="button" data-size="2">보통</button>
+            <button type="button" data-size="3">크게</button>
+            <button type="button" id="sky-del" class="danger">지우기</button>
+            <button type="button" id="sky-unsel">선택 해제</button>
+          </div>
+        </div>
+        <div class="sky-ctrl">
+          <label class="sky-row"><span>공전 속도</span>
+            <input type="range" id="sky-spin" min="0" max="300" step="10" aria-describedby="sky-spin-out">
+            <output id="sky-spin-out"></output></label>
+          <div class="sky-row"><span>방향</span>
+            <div class="seg">
+              <button type="button" id="sky-cw" aria-pressed="true">↻ 시계</button>
+              <button type="button" id="sky-ccw" aria-pressed="false">↺ 반시계</button>
+            </div></div>
+          <div class="sky-row"><span>별 색</span>
+            <div class="sky-colors">
+              <div id="sky-swatches" class="swatches small" role="group" aria-label="추천 별 색"></div>
+              <input type="color" id="sky-color" aria-label="별 색 직접 고르기" title="직접 고르기">
+            </div></div>
+          <label class="sky-row"><span>궤도 위 별</span>
+            <input type="range" id="sky-moons" min="0" max="8" step="1">
+            <output id="sky-moons-out"></output></label>
+          <label class="sky-row check"><input type="checkbox" id="sky-lines"> 별끼리 선으로 잇기</label>
+          <div class="sky-btns">
+            <button type="button" id="sky-random" title="새 모양을 무작위로">새 모양 ✦</button>
+            <button type="button" id="sky-clear">모두 지우기</button>
+            <button type="button" id="sky-auto" title="이름으로 자동으로 만든 별자리">자동으로</button>
+          </div>
+        </div>
+      </div>
+      <small class="note" id="sky-note"></small>
+      <small class="note">빈 곳 누르기: 별 추가 (선택한 별이 있으면 이어짐) · 별 누르기: 선택 · 다른 별이 선택된 채로 별 누르기: 선 잇기/끊기 · 끌기: 옮기기 · Delete: 지우기 · Esc: 선택 해제</small>
+    </div>
+  </form>
+
+  <!-- 오른쪽: 미리보기 (사이트와 같은 화면을 줄여서) -->
+  <section class="col preview" aria-label="미리보기">
+    <div class="col-head">
+      <h2>미리보기</h2>
+      <button type="button" id="pv-full" class="pv-full">크게 보기 ⤢</button>
+    </div>
+    <div class="pv-stage">
+      <div class="pv-row">
+        <div>
+          <p class="pv-label">목록 카드</p>
+          <div class="pv-card" id="pv-card"></div>
+        </div>
+        <p class="pv-tip">카드를 누르면 아래 같은 <b>상세 페이지</b>가 열려요.<br>
+          미리보기 안의 대사창을 누르면 다음 대사, ◀ ▶ 로 다른 선원.</p>
+      </div>
+      <p class="pv-label">상세 페이지</p>
+      <div class="pv-frame" id="pv-frame"><div class="pv-page" id="pv-page"></div></div>
+    </div>
+  </section>
+</div>
+
+<!-- ========== 음악: 사이트 오른쪽 위 레코드판 플레이어 ========== -->
+<div class="maker-body music-body" id="music-body" role="tabpanel" aria-labelledby="tab-music" hidden>
+  <nav class="col roster" aria-label="곡 목록">
+    <div class="col-head">
+      <h2>곡 <span id="m-count"></span></h2>
+      <button type="button" id="m-add" class="primary">＋ 새 곡</button>
+    </div>
+    <ol id="m-list" class="m-list"></ol>
+    <p class="m-help">첫 번째 곡이 사이트를 시작할 때 흘러나와요. 곡이 여러 개면 끝날 때마다 다음 곡으로 넘어가요.</p>
+  </nav>
+
+  <form class="col editor" id="m-editor" autocomplete="off" onsubmit="return false">
+    <div class="col-head">
+      <h2 id="m-editor-title">레코드</h2>
+      <div class="tools">
+        <button type="button" id="m-up" title="위로" aria-label="위로">↑</button>
+        <button type="button" id="m-down" title="아래로" aria-label="아래로">↓</button>
+        <button type="button" id="m-dup" title="복제">복제</button>
+        <button type="button" id="m-del" class="danger" title="삭제">삭제</button>
+      </div>
+    </div>
+
+    <div class="field-pair">
+      <label class="field"><span>곡 제목</span><input id="m-title" maxlength="60" placeholder="예: WE ARE NEWLANDS!"></label>
+      <label class="field"><span>부른 사람·설명</span><input id="m-artist" maxlength="60" placeholder="예: 오프닝 테마"></label>
+    </div>
+
+    <div class="field m-file" data-key="src">
+      <span>음악 파일 <small>mp3 추천</small></span>
+      <div class="img-row">
+        <span class="thumb m-note-icon" aria-hidden="true">♪</span>
+        <input id="m-src" placeholder="music/노래.mp3">
+        <label class="file-btn">파일 고르기<input type="file" accept="audio/*" hidden></label>
+        <button type="button" class="img-clear" title="지우기">지우기</button>
+      </div>
+      <small class="note" id="m-src-note"></small>
+    </div>
+
+    <div class="field m-file" data-key="cover">
+      <span>레코드판 그림 <small>정사각형 그림 추천</small></span>
+      <div class="img-row">
+        <span class="thumb round" id="m-cover-thumb" aria-hidden="true"></span>
+        <input id="m-cover" placeholder="img/앨범.png">
+        <label class="file-btn">파일 고르기<input type="file" accept="image/*" hidden></label>
+        <button type="button" class="img-clear" title="지우기">지우기</button>
+      </div>
+      <small class="note" id="m-cover-note"></small>
+    </div>
+
+    <div class="field">
+      <span>그림 놓는 방법</span>
+      <div class="seg" id="m-style" role="group" aria-label="그림 놓는 방법">
+        <button type="button" data-v="label" aria-pressed="true">◉ 가운데 라벨에</button>
+        <button type="button" data-v="picture" aria-pressed="false">● 판 전체에</button>
+      </div>
+    </div>
+
+    <div class="field">
+      <span>판 색</span>
+      <div class="colors">
+        <div id="m-disc-swatches" class="swatches" role="group" aria-label="추천 판 색"></div>
+        <input type="color" id="m-disc" aria-label="판 색 직접 고르기" title="직접 고르기">
+      </div>
+    </div>
+
+    <div class="field" id="m-label-row">
+      <span>라벨 색 <small>그림이 없을 때 가운데 동그라미 색</small></span>
+      <div class="colors">
+        <div id="m-label-swatches" class="swatches" role="group" aria-label="추천 라벨 색"></div>
+        <input type="color" id="m-label" aria-label="라벨 색 직접 고르기" title="직접 고르기">
+      </div>
+    </div>
+
+    <div class="field">
+      <span>도는 빠르기</span>
+      <div class="seg" id="m-rpm" role="group" aria-label="도는 빠르기">
+        <button type="button" data-v="33" aria-pressed="true">33 RPM 느긋하게</button>
+        <button type="button" data-v="45" aria-pressed="false">45 RPM 빠르게</button>
+      </div>
+    </div>
+  </form>
+
+  <section class="col preview" aria-label="미리보기">
+    <div class="col-head"><h2>미리보기</h2></div>
+    <div class="pv-stage m-stage">
+      <p class="pv-tip">사이트 오른쪽 위 작은 레코드판을 누르면 이렇게 펼쳐져요.<br>
+        <b>▶</b> 를 눌러 미리 들어 볼 수 있어요.</p>
+      <div id="m-player"></div>
+      <audio id="m-audio" preload="metadata"></audio>
+    </div>
+  </section>
+</div>
+
+<!-- ========== 항해 기록: 메인 메뉴 → 항해 기록 (세계관) ========== -->
+<div class="maker-body lore-body" id="lore-body" role="tabpanel" aria-labelledby="tab-lore" hidden>
+  <nav class="col roster" aria-label="기록 목록">
+    <div class="col-head">
+      <h2>기록 <span id="l-count"></span></h2>
+      <button type="button" id="l-add" class="primary">＋ 새 기록</button>
+    </div>
+    <div class="m-list l-list l-intro-wrap">
+      <button type="button" id="l-intro-pick" aria-current="false">
+        <span class="l-num" aria-hidden="true">✎</span>
+        <span class="who"><strong>목록 위 소개 문구</strong><small id="l-intro-sum"></small></span>
+      </button>
+    </div>
+    <ol id="l-list" class="m-list l-list"></ol>
+    <p class="m-help">사이트 오른쪽 목록에 이 순서대로 나와요. 첫 번째 기록이 처음에 펼쳐져 있어요.</p>
+  </nav>
+
+  <form class="col editor" id="l-editor" autocomplete="off" onsubmit="return false">
+   <!-- 목록 위 소개 문구 -->
+   <div id="l-intro-edit" hidden>
+    <div class="col-head">
+      <h2>목록 위 소개 문구</h2>
+    </div>
+    <label class="field">
+      <span>제목 <small>항해 기록 화면 오른쪽 목록 위에 크게 나와요</small></span>
+      <input id="l-intro-title" maxlength="40" placeholder="예: 항해 기록">
+    </label>
+    <label class="field">
+      <span>소개 <small>제목 아래 작은 글씨로 나와요. 비우면 소개 없이 목록만 나와요</small></span>
+      <textarea id="l-intro-text" rows="4" placeholder="예: 「니베리우스」호와 별바다 해역에 대해 남겨진 기록들."></textarea>
+    </label>
+    <div class="field">
+      <div class="fact-add"><button type="button" id="l-intro-reset" class="quiet">처음 문구로 되돌리기</button></div>
+    </div>
+   </div>
+
+   <!-- 기록 하나 -->
+   <div id="l-rec-edit">
+    <div class="col-head">
+      <h2 id="l-editor-title">기록</h2>
+      <div class="tools">
+        <button type="button" id="l-up" title="위로" aria-label="위로">↑</button>
+        <button type="button" id="l-down" title="아래로" aria-label="아래로">↓</button>
+        <button type="button" id="l-dup" title="복제">복제</button>
+        <button type="button" id="l-del" class="danger" title="삭제">삭제</button>
+      </div>
+    </div>
+
+    <label class="field">
+      <span>제목 <small>오른쪽 목록과 본문 위에 크게 나와요</small></span>
+      <input id="l-title" maxlength="60" placeholder="예: 「니베리우스」호">
+    </label>
+    <div class="field">
+      <span>작은 분류 <small>제목 위에 작은 파란 글씨로 나와요</small></span>
+      <input id="l-sub" maxlength="30" placeholder="예: 배, 해역, 용어" list="l-sub-list" aria-label="작은 분류">
+      <datalist id="l-sub-list"></datalist>
+      <span class="quick" id="l-sub-quick"></span>
+    </div>
+
+    <div class="field">
+      <span>본문 <small>문단마다 한 칸씩. 비어 있는 문단은 저장할 때 빠져요</small></span>
+      <div id="l-body" class="l-body-edit"></div>
+      <div class="fact-add">
+        <button type="button" id="l-para-add">＋ 문단 추가</button>
+      </div>
+    </div>
+   </div>
+  </form>
+
+  <section class="col preview" aria-label="미리보기">
+    <div class="col-head"><h2>미리보기</h2></div>
+    <div class="pv-stage">
+      <p class="pv-tip">메인 메뉴 → <b>항해 기록</b> 화면이 이렇게 보여요. 오른쪽 목록을 누르면 그 기록으로 바뀌어요.</p>
+      <div class="pv-frame" id="l-frame">
+        <div class="pv-page l-site split" id="l-site">
+          <div class="stage"><article id="lore-page"></article></div>
+          <aside>
+            <h2 id="l-pv-intro-title">항해 기록</h2>
+            <p id="l-pv-intro-text">「니베리우스」호와 별바다 해역에 대해 남겨진 기록들.</p>
+            <ul class="list" id="l-pv-list"></ul>
+          </aside>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<!-- 크게 보기 -->
+<div id="pv-modal" class="pv-modal" hidden>
+  <div class="pv-modal-page" id="pv-modal-page"></div>
+</div>
+
+<!-- 별의 종류 관리 -->
+<div id="type-modal" class="modal" hidden>
+  <div class="panel type-panel" role="dialog" aria-modal="true" aria-labelledby="type-title">
+    <div class="panel-head">
+      <h2 id="type-title">별의 종류</h2>
+      <button type="button" class="close" aria-label="닫기">✕</button>
+    </div>
+    <div class="panel-body">
+      <p class="type-help">선원마다 어떤 별인지 고를 수 있어요. 설명을 적으면 상세 페이지에서 별 표에 마우스를 올렸을 때 보여요.
+        이름을 바꾸면 그 별인 선원들도 같이 바뀌어요.</p>
+      <div id="type-list" class="type-list"></div>
+      <div class="fact-add">
+        <button type="button" id="type-add">＋ 종류 추가</button>
+        <button type="button" id="type-preset" class="quiet">예시 넣기</button>
+      </div>
+    </div>
+    <div class="panel-foot">
+      <span></span>
+      <button type="button" class="ok">확인</button>
+    </div>
+  </div>
+</div>
+
+<!-- 저장 방법 안내 -->
+<div id="save-help" class="modal" hidden>
+  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="save-help-title">
+    <div class="panel-head">
+      <h2 id="save-help-title">저장했어요</h2>
+      <button type="button" class="close" aria-label="닫기">✕</button>
+    </div>
+    <div class="panel-body">
+      <p id="save-help-text"></p>
+    </div>
+    <div class="panel-foot">
+      <span></span>
+      <button type="button" class="ok">확인</button>
+    </div>
+  </div>
+</div>
+
+<script src="js/data.js"></script>
+<script src="js/crew-profile.js"></script>
+<script src="js/record-player.js"></script>
+<script src="js/crew-maker.js"></script>
+</body>
+</html>

@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>니베리우스 구역 지도</title>
+<!-- 사이트(index.html) 안에 끼워져 있을 때는 위쪽 제목을 숨김 (사이트 머리말에 이미 있음) -->
+<script>if (window.top !== window.self) document.documentElement.classList.add("embed");</script>
+<link rel="stylesheet" href="css/fonts.css">
+<style>
+  /* 색상: 여기만 바꾸면 전체에 적용됩니다. 레이아웃: 왼쪽 지도, 오른쪽 구역 안내 */
+  :root {
+    color-scheme: light;
+    --sky: #73C5FF;
+    --white: #FFFFFF;
+    --mist: #E8F6FF;
+    --line: #BFE4FF;
+    --ink: #123A5C;
+    --ink-soft: #4A6C88;
+    --display: "Gyeonggi Title", serif;
+    --body: "Gyeonggi Title", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { display: flex; flex-direction: column; background: var(--white); color: var(--ink); font-family: var(--body); }
+
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; padding: 12px 20px; background: var(--sky); }
+  h1 { margin: 0; font: 700 22px var(--display); }
+  #crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  button { font: inherit; color: var(--ink); cursor: pointer; }
+  button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+  #crumbs button { background: var(--white); border: 0; border-radius: 0; padding: 4px 12px; font-size: 14px; }
+  #crumbs button[aria-current="true"] { font-weight: 600; }
+
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 300px; }
+  /* ===== 지도 배경: 우주 =====
+     바탕(짙은 남색) → 성운(0060FF·001EFF 빛 구름, 천천히 일렁임) → 별(캔버스) → 지도 순서로 겹칩니다. */
+  /* 바탕: 아래쪽 0060FF → 001EFF → 위쪽 깊은 남색까지 넓게 이어지는 파란 그라데이션 */
+  #stage { position: relative; overflow: hidden; min-height: 0;
+           background:
+             radial-gradient(ellipse 90% 60% at 20% 15%, rgba(0, 30, 255, .35), transparent 70%),
+             linear-gradient(to top, #0060FF 0%, #0048FF 18%, #001EFF 40%, #0a18b0 62%, #071070 82%, #040840 100%); }
+  /* 성운: 아래 HTML의 #nebula-src(노이즈 구름)를 처음 한 번만 그림으로 구워 #nebula 캔버스에 띄웁니다.
+     (필터를 매 프레임 다시 계산하지 않아서 가벼움) */
+  #nebula-src { display: none; position: absolute; left: -4%; top: -4%; width: 108%; height: 108%; pointer-events: none; }
+  #nebula { position: absolute; left: -4%; top: -4%; width: 108%; height: 108%; pointer-events: none;
+            object-fit: cover; opacity: 0; transition: opacity 1.2s;
+            will-change: transform; animation: nebula 70s ease-in-out infinite alternate; }
+  #nebula.ready { opacity: 1; }
+  @keyframes nebula {
+    from { transform: translate3d(-1.5%, 1%, 0); }
+    to   { transform: translate3d(1.5%, -1%, 0); }
+  }
+  #space { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; }
+  /* 구역을 눌러 확대하면 우주 배경이 어두워짐 */
+  #darken { position: absolute; inset: 0; pointer-events: none; z-index: 1;
+            background: #01030f; opacity: 0; transition: opacity .6s ease; }
+  #stage.zoomed #darken { opacity: .6; }
+  #map { position: relative; z-index: 2; }
+  @media (prefers-reduced-motion: reduce) { #nebula { animation: none; } }
+
+  /* ===== 바깥(우주에서 본 모습): 섬 전체가 하나의 실루엣, 「니베리우스」호 이름만 보임 =====
+     섬을 누르면 확대되면서 우주가 어두워지고, 안쪽 구역이 원래 밝은 배색으로 나타납니다. */
+  /* 바깥에서는 배의 선체(hull)와 섬 실루엣만 보임 (안쪽 구역은 숨김) */
+  #stage:not(.zoomed) .sea  { fill: #45496E; stroke: #BFE4FF; cursor: pointer; }
+  #stage:not(.zoomed) .sea:hover { fill: #545983; stroke: #FFFFFF; }
+  #stage:not(.zoomed) .land { opacity: 0; pointer-events: none; }
+  #stage:not(.zoomed) #areas { opacity: 0; pointer-events: none; }
+  .sea, .land, #areas { transition: fill .5s, stroke .5s, opacity .5s; }
+  /* 배 이름 */
+  #ship-name { font: 700 calc(var(--u) * 30px) var(--display); fill: #FFFFFF; text-anchor: middle; dominant-baseline: middle;
+               paint-order: stroke; stroke: #020A3A; stroke-width: calc(var(--u) * 6px); pointer-events: none;
+               letter-spacing: .08em; transition: opacity .5s; }
+  #stage.zoomed #ship-name { opacity: 0; }
+
+  #map { display: block; width: 100%; height: 100%; --u: 1; cursor: grab; touch-action: pinch-zoom; user-select: none; -webkit-user-select: none; }
+  #map.dragging, #map.dragging .area { cursor: grabbing; }
+
+  .sea { fill: var(--mist); stroke: var(--sky); stroke-width: 3; vector-effect: non-scaling-stroke; }
+  .land { fill: var(--white); stroke: #2B8FD6; stroke-width: 2.5; vector-effect: non-scaling-stroke; }
+  .area { cursor: pointer; outline: none; }
+  .area path { fill: var(--fill, #E8F6FF); stroke: #2B8FD6; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+  .area:hover path, .area:focus-visible path { fill: color-mix(in srgb, var(--fill, #E8F6FF), #2B8FD6 22%); }
+  .area:focus-visible path { stroke: var(--ink); stroke-width: 3; }
+  .area text { font: 600 calc(var(--u) * 14px) var(--body); fill: var(--ink); text-anchor: middle; dominant-baseline: middle;
+               paint-order: stroke; stroke: var(--white); stroke-width: calc(var(--u) * 4px); pointer-events: none; }
+  .area.current { cursor: default; }
+  .area.current:hover path { fill: var(--fill, #E8F6FF); }
+  .area.current.parent path { fill: transparent; stroke-dasharray: 6 5; }
+  .area.current.parent text { display: none; }
+  .area.dim { opacity: .35; }
+  .area.selected path { fill: var(--sky); stroke: var(--ink); }
+  .sub { animation: appear .25s ease both .1s; }
+
+  /* ===== 층 ===== */
+  /* 층 버튼: 지도 오른쪽 위, 위층이 위에 오도록 세로로 */
+  #floors { position: absolute; top: 14px; right: 14px; z-index: 3; display: flex; flex-direction: column; gap: 6px; }
+  #floors[hidden] { display: none; }
+  #floors button { min-width: 84px; padding: 7px 12px; border: 2px solid var(--white); border-radius: 0;
+                   background: rgba(4, 8, 64, .55); color: var(--white); font-weight: 600; font-size: 14px; }
+  #floors button:hover { background: rgba(4, 8, 64, .8); }
+  #floors button[aria-pressed="true"] { background: var(--white); color: var(--ink); }
+  /* 지하층: 땅이 어둡고 차가운 색 */
+  #stage.zoomed.under .land { fill: #3A4A66; stroke: #8EC8FF; }
+  #stage.under .area path { stroke: #8EC8FF; }
+  /* 층을 바꾸면 구역이 서서히 나타남 */
+  #areas.floor-in { animation: appear .3s ease both; }
+  @keyframes appear { from { opacity: 0; } to { opacity: 1; } }
+
+  aside { overflow-y: auto; padding: 20px; border-left: 2px solid var(--line); }
+  #back { margin-bottom: 14px; padding: 7px 14px; background: var(--sky); border: 0; border-radius: 0; font-weight: 600; }
+  #back[hidden] { display: none; }
+  aside h2 { margin: 0 0 6px; font: 700 24px var(--display); text-wrap: balance; }
+  aside p { margin: 0 0 16px; line-height: 1.65; color: var(--ink-soft); }
+  #list { display: grid; gap: 8px; padding: 0; margin: 0; list-style: none; }
+  #list button { width: 100%; text-align: left; padding: 10px 14px; background: var(--white); border: 1.5px solid var(--sky); border-radius: 0; }
+  #list button:hover { background: var(--mist); }
+  #list button[aria-current="true"] { background: var(--sky); font-weight: 600; }
+
+  @media (max-width: 720px) {
+    main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); }
+    aside { border-left: 0; border-top: 2px solid var(--line); padding: 16px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .sub { animation: none; } }
+  /* 가로로 든 휴대폰(높이가 낮은 화면): 지도 + 안내판을 나란히, 크기만 줄임 */
+  @media (orientation: landscape) and (max-height: 520px) {
+    main { grid-template-columns: minmax(0, 1fr) clamp(200px, 30vw, 280px); grid-template-rows: none; }
+    aside { border-top: 0; border-left: 2px solid var(--line); padding: 12px 14px; padding-right: max(14px, env(safe-area-inset-right)); }
+    aside h2 { font-size: 19px; }
+    aside p { font-size: 13px; margin-bottom: 10px; }
+    #list button { padding: 8px 12px; font-size: 14px; }
+    header { padding: 6px 14px; padding-left: max(14px, env(safe-area-inset-left)); }
+    html.embed header { padding: 4px 14px; padding-left: max(14px, env(safe-area-inset-left)); }
+    #crumbs button { font-size: 13px; padding: 3px 10px; }
+    #floors { top: 8px; right: 8px; gap: 4px; }
+    #floors button { min-width: 64px; padding: 4px 8px; font-size: 12px; }
+  }
+
+  /* 사이트 안에 끼워졌을 때: 제목 대신 현재 위치만 얇게 */
+  html.embed header { padding: 8px 20px; background: var(--mist); border-bottom: 2px solid var(--line); }
+  html.embed h1 { display: none; }
+  html.embed #crumbs button { border: 1.5px solid var(--sky); }
+
+  /* ========== 로딩 화면 스타일 (직접 작성) 시작 ========== */
+
+  /* ========== 로딩 화면 스타일 끝 ========== */
+</style>
+</head>
+<body>
+
+<!-- ========== 로딩 화면 HTML (직접 작성) 시작 ========== -->
+<div id="loading">
+
+</div>
+<!-- ========== 로딩 화면 HTML 끝 ========== -->
+
+<header>
+  <h1>「니베리우스」</h1>
+  <nav id="crumbs" aria-label="현재 위치"></nav>
+</header>
+<main>
+  <div id="stage">
+    <!-- 성운 구름: cloud 필터의 baseFrequency가 작을수록 구름이 크고 뭉툭해지고,
+         마지막 줄의 두 숫자(예: 2.4 -1)가 구름의 진하기·빈틈 정도를 정합니다. -->
+    <svg id="nebula-src" viewBox="0 0 1000 1000" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs>
+        <!-- 구름 모양 (R 채널의 노이즈를 투명도로 바꿈) -->
+        <filter id="cloudBlue" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+          <feTurbulence type="fractalNoise" baseFrequency="0.0045" numOctaves="5" seed="4"/>
+          <feColorMatrix type="matrix" values="0 0 0 0 0   0 0 0 0 0.376   0 0 0 0 1   2.4 0 0 0 -1"/>
+        </filter>
+        <filter id="cloudDeep" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+          <feTurbulence type="fractalNoise" baseFrequency="0.005" numOctaves="5" seed="9"/>
+          <feColorMatrix type="matrix" values="0 0 0 0 0.05   0 0 0 0 0.16   0 0 0 0 1   2.6 0 0 0 -1.05"/>
+        </filter>
+        <filter id="cloudViolet" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+          <feTurbulence type="fractalNoise" baseFrequency="0.007" numOctaves="4" seed="15"/>
+          <feColorMatrix type="matrix" values="0 0 0 0 0.42   0 0 0 0 0.3   0 0 0 0 1   2.6 0 0 0 -1.15"/>
+        </filter>
+        <filter id="cloudGlow" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+          <feTurbulence type="fractalNoise" baseFrequency="0.0045" numOctaves="5" seed="4"/>
+          <feColorMatrix type="matrix" values="0 0 0 0 0.7   0 0 0 0 0.86   0 0 0 0 1   3.6 0 0 0 -2"/>
+          <feGaussianBlur stdDeviation="2"/>
+        </filter>
+        <filter id="dust" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+          <feTurbulence type="fractalNoise" baseFrequency="0.009" numOctaves="4" seed="21"/>
+          <feColorMatrix type="matrix" values="0 0 0 0 0.01   0 0 0 0 0.02   0 0 0 0 0.12   3 0 0 0 -1.4"/>
+        </filter>
+        <!-- 구름이 놓일 자리 (가장자리는 부드럽게 사라짐) -->
+        <radialGradient id="spotA" cx=".3" cy=".38" r=".42">
+          <stop offset="0" stop-color="#fff"/><stop offset=".55" stop-color="#fff" stop-opacity=".7"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+        </radialGradient>
+        <radialGradient id="spotB" cx=".72" cy=".66" r=".48">
+          <stop offset="0" stop-color="#fff"/><stop offset=".5" stop-color="#fff" stop-opacity=".7"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+        </radialGradient>
+        <radialGradient id="spotC" cx=".8" cy=".24" r=".26">
+          <stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+        </radialGradient>
+        <radialGradient id="spotD" cx=".34" cy=".42" r=".24">
+          <stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+        </radialGradient>
+        <linearGradient id="spotE" x1="0" y1="1" x2="1" y2="0">
+          <stop offset=".3" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff"/><stop offset=".7" stop-color="#fff" stop-opacity="0"/>
+        </linearGradient>
+        <mask id="maskA"><rect width="1000" height="1000" fill="url(#spotA)"/></mask>
+        <mask id="maskB"><rect width="1000" height="1000" fill="url(#spotB)"/></mask>
+        <mask id="maskC"><rect width="1000" height="1000" fill="url(#spotC)"/></mask>
+        <mask id="maskD"><rect width="1000" height="1000" fill="url(#spotD)"/></mask>
+        <mask id="maskE"><rect width="1000" height="1000" fill="url(#spotE)"/></mask>
+      </defs>
+      <g mask="url(#maskB)" opacity=".85"><rect width="1000" height="1000" filter="url(#cloudDeep)"/></g>
+      <g mask="url(#maskA)" opacity=".9"><rect width="1000" height="1000" filter="url(#cloudBlue)"/></g>
+      <g mask="url(#maskC)" opacity=".55"><rect width="1000" height="1000" filter="url(#cloudViolet)"/></g>
+      <g mask="url(#maskD)" opacity=".75"><rect width="1000" height="1000" filter="url(#cloudGlow)"/></g>
+      <g mask="url(#maskE)" opacity=".55"><rect width="1000" height="1000" filter="url(#dust)"/></g>
+    </svg>
+    <canvas id="nebula" aria-hidden="true"></canvas>
+    <canvas id="space" aria-hidden="true"></canvas>
+    <div id="darken"></div>
+    <div id="floors" role="group" aria-label="층 선택" hidden></div>
+    <svg id="map" preserveAspectRatio="xMidYMid meet" aria-label="니베리우스 구역 지도">
+      <g id="background">
+        <path class="sea" d="M160 213 L32 436 L44 777 L740 1671 L990 1719 L1437 1582 L1320 1234 L1114 1080 L1170 833 L390 206 Z"/>
+        <path class="land" d="M664 1106 L664 1126 L637 1127 L649 1147 L647 1154 L619 1167 L598 1146 L563 1182 L563 1186 L615 1251 L619 1297 L606 1317 L599 1340 L588 1357 L611 1422 L685 1460 L699 1504 L728 1520 L763 1508 L785 1520 L821 1558 L874 1531 L905 1536 L913 1545 L973 1543 L994 1557 L987 1569 L990 1572 L1068 1534 L1161 1510 L1216 1444 L1262 1419 L1230 1368 L1254 1313 L1226 1287 L1175 1287 L1160 1259 L1185 1239 L1229 1214 L1230 1210 L1161 1177 L1123 1159 L1079 1105 L1075 1105 L1074 1037 L1082 1008 L1065 1006 L1054 992 L1073 981 L1085 968 L1085 963 L1070 940 L1048 846 L1063 789 L811 601 L784 570 L735 575 L688 518 L656 522 L640 533 L632 517 L632 496 L619 494 L611 497 L562 498 L551 486 L513 467 L482 462 L462 482 L427 493 L413 492 L388 497 L376 520 L388 593 L370 630 L333 636 L290 553 L303 531 L331 531 L354 486 L353 480 L299 403 L211 406 L159 460 L106 645 L99 703 L105 743 L129 753 L129 776 L149 776 L153 767 L158 765 L160 787 L156 795 L144 798 L125 791 L116 792 L119 803 L114 810 L126 823 L122 828 L120 843 L127 845 L136 842 L139 858 L156 859 L176 843 L187 851 L191 867 L184 875 L158 880 L179 935 L204 944 L227 957 L264 948 L286 929 L302 933 L330 948 L345 973 L364 977 L365 984 L378 994 L378 1002 L386 1005 L399 1001 L400 1008 L409 1017 L424 1011 L430 1014 L445 1010 L449 995 L474 986 L488 991 L487 1004 L493 1009 L493 1020 L506 1024 L508 1034 L524 1042 L526 1048 L557 1057 L564 1064 L564 1072 L571 1080 L571 1085 L563 1098 L569 1103 L571 1110 L597 1110 L628 1104 L636 1106 L644 1097 L662 1098 Z"/>
+      </g>
+      <g id="areas"></g>
+      <g id="subareas"></g>
+      <text id="ship-name" x="640" y="900">「니베리우스」호</text>
+    </svg>
+  </div>
+  <aside aria-live="polite">
+    <button type="button" id="back" hidden>← 뒤로 가기</button>
+    <h2 id="name"></h2>
+    <p id="desc"></p>
+    <ul id="list"></ul>
+  </aside>
+</main>
+
+<script>
+/* ========== 지도 설정 ==========
+   name: 구역 이름, desc: 설명, fill: 색, label: 이름이 놓일 [x, y], d: 구역 모양(SVG 경로)
+   세부 구역은 children 안에 같은 형식으로 넣습니다. */
+const MAP = { x: 2, y: 175, width: 1466, height: 1574 };
+
+/* ----- 1층 ----- */
+const FLOOR_1 = {
+  floor: "1층",
+  name: "「니베리우스」",
+  desc: "나라 규모의 거대한 섬이자 배. 평소 「별바다 해역」을 순회합니다.",
+  children: [
+    { name: "무역·경제구역", desc: "설명은 아직 비어 있어요.", fill: "#A9DBFF", label: [229, 659], children: [],
+      d: "M263 449 L240 467 L220 477 L202 493 L179 498 L178 523 L168 544 L172 560 L158 581 L164 603 L154 624 L154 648 L149 671 L153 688 L140 712 L148 738 L158 748 L176 765 L184 789 L173 817 L181 834 L200 837 L209 865 L203 883 L181 887 L179 903 L192 920 L218 919 L235 933 L253 930 L271 915 L277 898 L275 882 L288 870 L292 845 L283 819 L290 799 L280 788 L286 760 L286 744 L301 718 L296 696 L299 669 L312 649 L311 623 L294 612 L283 581 L272 575 L263 553 L278 531 L271 512 L289 491 L273 474 Z" },
+    { name: "「호텔 노바」", desc: "설명은 아직 비어 있어요.", fill: "#BFE4FF", label: [523, 630], children: [],
+      d: "M490 475 L476 499 L457 496 L436 505 L417 513 L396 512 L398 533 L394 558 L394 583 L396 601 L399 625 L384 634 L380 657 L362 663 L340 663 L345 671 L342 680 L353 698 L370 703 L375 720 L379 737 L395 746 L396 756 L408 760 L411 785 L421 811 L429 832 L453 850 L467 849 L477 868 L482 882 L507 891 L534 892 L545 881 L545 861 L527 842 L549 820 L564 832 L579 817 L593 823 L606 795 L605 785 L586 767 L588 753 L592 734 L615 740 L628 723 L643 715 L666 734 L682 743 L702 741 L729 733 L745 713 L771 717 L774 706 L795 686 L791 662 L776 646 L767 627 L764 612 L752 592 L725 586 L706 571 L702 553 L684 535 L660 537 L635 545 L624 536 L621 509 L598 512 L579 505 L557 511 L537 486 L513 476 Z" },
+    { name: "생활구역", base: true, desc: "설명은 아직 비어 있어요.", fill: "#FFFFFF", label: [844, 916], children: [],
+      d: "M490 475 L476 499 L457 496 L436 505 L417 513 L396 512 L398 533 L394 558 L394 583 L396 601 L399 625 L384 634 L380 657 L362 663 L340 663 L345 671 L342 680 L353 698 L370 703 L375 720 L379 737 L395 746 L396 756 L408 760 L411 785 L421 811 L429 832 L453 850 L467 849 L477 868 L482 882 L507 891 L534 892 L545 881 L545 861 L527 842 L549 820 L564 832 L579 817 L593 823 L606 795 L605 785 L586 767 L588 753 L592 734 L615 740 L628 723 L643 715 L666 734 L682 743 L702 741 L729 733 L745 713 L771 717 L774 706 L795 686 L791 662 L776 646 L767 627 L764 612 L752 592 L725 586 L706 571 L702 553 L684 535 L660 537 L635 545 L624 536 L621 509 L598 512 L579 505 L557 511 L537 486 L513 476 Z M263 449 L240 467 L220 477 L202 493 L179 498 L178 523 L168 544 L172 560 L158 581 L164 603 L154 624 L154 648 L149 671 L153 688 L140 712 L148 738 L158 748 L176 765 L184 789 L173 817 L181 834 L200 837 L209 865 L203 883 L181 887 L179 903 L192 920 L218 919 L235 933 L253 930 L271 915 L277 898 L275 882 L288 870 L292 845 L283 819 L290 799 L280 788 L286 760 L286 744 L301 718 L296 696 L299 669 L312 649 L311 623 L294 612 L283 581 L272 575 L263 553 L278 531 L271 512 L289 491 L273 474 Z M664 1106 L681 1115 L699 1128 L721 1131 L735 1137 L736 1156 L741 1174 L764 1177 L788 1177 L806 1162 L828 1166 L843 1137 L864 1128 L885 1131 L900 1130 L907 1140 L927 1142 L951 1132 L967 1108 L984 1114 L1002 1114 L1018 1113 L1041 1113 L1058 1111 L1067 1128 L1082 1139 L1102 1153 L1108 1174 L1124 1184 L1140 1186 L1161 1177 L1123 1159 L1079 1105 L1075 1105 L1074 1037 L1082 1008 L1065 1006 L1054 992 L1073 981 L1085 968 L1085 963 L1070 940 L1048 846 L1063 789 L811 601 L784 570 L735 575 L688 518 L656 522 L640 533 L632 517 L632 496 L619 494 L611 497 L562 498 L551 486 L513 467 L482 462 L462 482 L427 493 L413 492 L388 497 L376 520 L388 593 L370 630 L333 636 L290 553 L303 531 L331 531 L354 486 L353 480 L299 403 L211 406 L159 460 L106 645 L99 703 L105 743 L129 753 L129 776 L149 776 L153 767 L158 765 L160 787 L156 795 L144 798 L125 791 L116 792 L119 803 L114 810 L126 823 L122 828 L120 843 L127 845 L136 842 L139 858 L156 859 L176 843 L187 851 L191 867 L184 875 L158 880 L179 935 L204 944 L227 957 L264 948 L286 929 L302 933 L330 948 L345 973 L364 977 L365 984 L378 994 L378 1002 L386 1005 L399 1001 L400 1008 L409 1017 L424 1011 L430 1014 L445 1010 L449 995 L474 986 L488 991 L487 1004 L493 1009 L493 1020 L506 1024 L508 1034 L524 1042 L526 1048 L557 1057 L564 1064 L564 1072 L571 1080 L571 1085 L563 1098 L569 1103 L571 1110 L597 1110 L628 1104 L636 1106 L644 1097 L662 1098 Z" },
+    { name: "연구구역", desc: "설명은 아직 비어 있어요.", fill: "#73C5FF", label: [970, 1337], children: [],
+      d: "M664 1106 L681 1115 L699 1128 L721 1131 L735 1137 L736 1156 L741 1174 L764 1177 L788 1177 L806 1162 L828 1166 L843 1137 L864 1128 L885 1131 L900 1130 L907 1140 L927 1142 L951 1132 L967 1108 L984 1114 L1002 1114 L1018 1113 L1041 1113 L1058 1111 L1067 1128 L1082 1139 L1102 1153 L1108 1174 L1124 1184 L1140 1186 L1161 1177 L1230 1210 L1229 1214 L1185 1239 L1160 1259 L1175 1287 L1226 1287 L1254 1313 L1230 1368 L1262 1419 L1216 1444 L1161 1510 L1068 1534 L990 1572 L987 1569 L994 1557 L973 1543 L913 1545 L905 1536 L874 1531 L821 1558 L785 1520 L763 1508 L728 1520 L699 1504 L685 1460 L611 1422 L588 1357 L599 1340 L606 1317 L619 1297 L615 1251 L563 1186 L563 1182 L598 1146 L619 1167 L647 1154 L649 1147 L637 1127 L664 1126 Z" }
+  ]
+};
+
+/* ----- 지하 1층 -----
+   섬 외곽선은 1층과 같습니다. 구역은 1층과 같은 형식으로 children 안에 넣으면 됩니다. */
+const FLOOR_B1 = {
+  floor: "지하 1층",
+  under: true,   // 지하층 표시 (땅 색이 어둡게 바뀜)
+  name: "지하 1층",
+  desc: "「니베리우스」호의 지하층. 설명은 아직 비어 있어요.",
+  children: []
+};
+
+/* 층 목록: 위에서부터 아래 순서로 적습니다. 층을 더 만들려면 위처럼 만들어서 여기에 넣으면 됩니다. */
+const FLOORS = [FLOOR_1, FLOOR_B1];
+
+/* 우주(배 바깥)에 있을 때 오른쪽에 뜨는 이름·설명 */
+const SEA = {
+  name: "별바다 해역",
+  desc: "「니베리우스」호가 평소 순회하는 해역. 설명은 아직 비어 있어요."
+};
+let WORLD = FLOOR_1;   // 지금 보고 있는 층
+
+/* ========== 지도 동작 ========== */
+const NS = "http://www.w3.org/2000/svg";
+const $ = id => document.getElementById(id);
+const svg = $("map");
+const full = { x: MAP.x, y: MAP.y, w: MAP.width, h: MAP.height };
+let view = { ...full };
+let zone = null;   // 확대한 대구역
+let spot = null;   // 선택한 세부 구역
+let frame = 0;
+
+function setView(v) {
+  view = v;
+  svg.setAttribute("viewBox", `${v.x} ${v.y} ${v.w} ${v.h}`);
+  const box = svg.getBoundingClientRect();
+  // 확대해도 글자 크기가 일정하도록 보정
+  if (box.width && box.height) svg.style.setProperty("--u", Math.max(v.w / box.width, v.h / box.height));
+}
+
+const ZOOM_MS = 700;  // 확대·축소에 걸리는 시간. 작을수록 빠름
+
+/* 줌 속도 곡선: 천천히 시작 → 가운데서 빠르게 → 부드럽게 멈춤.
+   CURVE 값으로 곡선의 세기를 조절합니다. 1이면 거의 일정한 속도, 2는 약한 곡선, 3은 강한 곡선 */
+const CURVE = 5;
+const ease = t => t < .5
+  ? Math.pow(2 * t, CURVE) / 2
+  : 1 - Math.pow(2 - 2 * t, CURVE) / 2;
+
+function zoomTo(target) {
+  cancelAnimationFrame(frame);
+  stopGlide();   // 구역을 눌러 확대할 때는 미끄러짐을 멈춤
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return setView(target);
+  const from = { ...view };
+  const start = performance.now();
+  // 중심점 기준으로 움직이고, 크기는 비율(로그)로 바꿔야 확대·축소 속도가 고르게 느껴짐
+  const fc = { x: from.x + from.w / 2, y: from.y + from.h / 2 };
+  const tc = { x: target.x + target.w / 2, y: target.y + target.h / 2 };
+  const step = now => {
+    const t = Math.min(1, Math.max(0, (now - start) / ZOOM_MS));
+    const e = ease(t);
+    const s = Math.pow(target.w / from.w, e);            // 크기 배율
+    const w = from.w * s, h = from.h * Math.pow(target.h / from.h, e);
+    const cx = fc.x + (tc.x - fc.x) * e, cy = fc.y + (tc.y - fc.y) * e;
+    setView({ x: cx - w / 2, y: cy - h / 2, w, h });
+    if (t < 1) frame = requestAnimationFrame(step);
+  };
+  frame = requestAnimationFrame(step);
+}
+
+function boundsOf(item) {
+  const el = [...topEls, ...subEls].find(g => g.getAttribute("aria-label") === item.name);
+  const b = el.querySelector("path").getBBox();
+  const pad = Math.max(b.width, b.height) * .06;
+  return { x: b.x - pad, y: b.y - pad, w: b.width + pad * 2, h: b.height + pad * 2 };
+}
+
+function makeArea(item, onPick, className) {
+  const g = document.createElementNS(NS, "g");
+  g.setAttribute("class", "area " + className);
+  g.setAttribute("role", "button");
+  g.setAttribute("tabindex", "0");
+  g.setAttribute("aria-label", item.name);
+  if (item.fill) g.style.setProperty("--fill", item.fill);
+  const shape = document.createElementNS(NS, "path");
+  shape.setAttribute("d", item.d);
+  shape.setAttribute("fill-rule", "evenodd");
+  const label = document.createElementNS(NS, "text");
+  label.setAttribute("x", item.label[0]);
+  label.setAttribute("y", item.label[1]);
+  label.textContent = item.name;
+  g.append(shape, label);
+  g.addEventListener("click", e => { e.stopPropagation(); onPick(item); });
+  g.addEventListener("keydown", e => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPick(item); }
+  });
+  return g;
+}
+
+let topEls = [];
+function buildFloor() {
+  topEls = WORLD.children.map(item => makeArea(item, openZone, ""));
+  $("areas").replaceChildren(...topEls);
+  // 바탕이 되는 큰 구역은 맨 아래에 깔아야 다른 구역의 이름이 가려지지 않음
+  topEls.forEach((el, i) => { if (WORLD.children[i].base) $("areas").prepend(el); });
+  $("stage").classList.toggle("under", !!WORLD.under);
+}
+buildFloor();
+let subEls = [];
+
+/* 층 바꾸기: 그 층 전체 지도로 돌아감 */
+function goFloor(f) {
+  if (f === WORLD) return;
+  WORLD = f;
+  buildFloor();
+  $("areas").classList.remove("floor-in");
+  void $("areas").getBoundingClientRect();   // 애니메이션을 처음부터 다시 시작하게 함
+  $("areas").classList.add("floor-in");
+  openWorld();
+}
+// 다 나타나면 표시를 떼어 둬야, 우주로 나갈 때 구역이 다시 숨겨짐
+$("areas").addEventListener("animationend", () => $("areas").classList.remove("floor-in"));
+
+// 층 버튼 (엘리베이터 버튼처럼 지도 오른쪽 위에 표시)
+const floorBtns = FLOORS.map(f => {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.textContent = f.floor;
+  b.onclick = () => goFloor(f);
+  return b;
+});
+$("floors").append(...floorBtns);
+
+// 우주에서 섬 전체를 바라보는 화면 (섬 둘레로 여백을 더 둠)
+const OUTSIDE_PAD = .2;   // 클수록 섬이 작게(멀리) 보임
+const outsideView = { x: full.x - full.w * OUTSIDE_PAD, y: full.y - full.h * OUTSIDE_PAD,
+                      w: full.w * (1 + OUTSIDE_PAD * 2), h: full.h * (1 + OUTSIDE_PAD * 2) };
+let inside = false;   // 섬 안으로 들어왔는지
+
+function goOutside() {
+  inside = false; zone = null; spot = null; subEls = [];
+  $("subareas").replaceChildren();
+  render();
+  zoomTo(outsideView);
+}
+
+function openZone(item) {
+  inside = true; zone = item; spot = null;
+  subEls = (item.children || []).map(child => makeArea(child, pickSpot, "sub"));
+  $("subareas").replaceChildren(...subEls);
+  render();
+  zoomTo(boundsOf(item));
+}
+
+function pickSpot(item) { spot = item; render(); }
+
+function openWorld() {   // 섬 안으로 들어가 전체 구역을 봄
+  inside = true; zone = null; spot = null; subEls = [];
+  $("subareas").replaceChildren();
+  render();
+  zoomTo(full);
+}
+
+function back() {
+  if (spot) { spot = null; render(); }
+  else if (zone) openWorld();
+  else if (inside) goOutside();
+}
+
+function render() {
+  $("back").hidden = !inside;
+  $("stage").classList.toggle("zoomed", inside);   // 안으로 들어가면 밝은 배색 + 어두운 우주
+  topEls.forEach(el => el.setAttribute("tabindex", inside ? "0" : "-1"));
+  $("floors").hidden = !inside;   // 층 버튼은 섬 안에 들어왔을 때만 보임
+  floorBtns.forEach((b, i) => b.setAttribute("aria-pressed", FLOORS[i] === WORLD));
+  WORLD.children.forEach((item, i) => {
+    topEls[i].classList.toggle("current", item === zone);
+    topEls[i].classList.toggle("dim", !!zone && item !== zone);
+    topEls[i].classList.toggle("parent", item === zone && item.children.length > 0);
+  });
+  subEls.forEach((el, i) => el.classList.toggle("selected", zone.children[i] === spot));
+
+  // 왼쪽 위 경로: [이름, 누르면 할 일, 설명]
+  const trail = [[SEA.name, goOutside, SEA.desc]];
+  if (inside) trail.push([`「니베리우스」호 ${WORLD.floor}`, openWorld, WORLD.desc]);
+  if (zone) trail.push([zone.name, () => pickSpot(null), zone.desc]);
+  if (spot) trail.push([spot.name, () => {}, spot.desc]);
+
+  // 오른쪽 안내 제목·설명은 왼쪽 위 경로의 맨 오른쪽 항목을 그대로 따라감
+  const [title, , about] = trail[trail.length - 1];
+  $("name").textContent = title;
+  $("desc").textContent = about;
+
+  // 오른쪽 목록: 우주에서는 배, 안에서는 지금 층(또는 구역)의 하위 구역
+  const items = !inside ? [{ name: "「니베리우스」호", go: openWorld }]
+    : (zone || WORLD).children.map(child => ({ name: child.name, current: child === spot,
+                                              go: () => zone ? pickSpot(child) : openZone(child) }));
+  $("list").replaceChildren(...items.map(it => {
+    const li = document.createElement("li");
+    const b = document.createElement("button");
+    b.textContent = it.name;
+    b.setAttribute("aria-current", !!it.current);
+    b.onclick = it.go;
+    li.append(b);
+    return li;
+  }));
+  if (!items.length) {
+    const li = document.createElement("li");
+    li.textContent = "세부 구역은 아직 없어요.";
+    $("list").append(li);
+  }
+  $("crumbs").replaceChildren(...trail.map(([text, go], i) => {
+    const b = document.createElement("button");
+    b.textContent = text;
+    b.setAttribute("aria-current", i === trail.length - 1);
+    b.onclick = go;
+    return b;
+  }));
+}
+
+/* 바깥 부분(또는 지금 확대한 구역)을 누른 채 끌면 화면 이동 */
+let drag = null, dragged = false;
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+/* 관성: 끌다가 놓으면 그 속도로 조금 더 미끄러지다가 서서히 멈춤 */
+const FRICTION = 0.96;    // 1에 가까울수록 오래 미끄러짐 (0.85 짧게 ~ 0.97 길게)
+const PUSH = 0.35;        // 놓을 때 속도를 얼마나 이어받을지. 작을수록 무겁게 천천히 밀려감 (0.3 ~ 1)
+const DRAG_SPEED = 0.5;   // 마우스를 끈 거리 대비 지도가 움직이는 비율. 작을수록 많이 끌어도 조금만 움직임 (1이면 마우스와 똑같이)
+const MIN_SPEED = 0.01;   // 이보다 느려지면 멈춤 (화면 px / ms)
+var glideFrame = 0;
+function stopGlide() { cancelAnimationFrame(glideFrame); }
+
+// 화면 픽셀 단위로 지도를 옮김
+function panBy(dx, dy) {
+  const box = svg.getBoundingClientRect();
+  const u = Math.max(view.w / box.width, view.h / box.height);
+  // 화면 중심이 지도 범위를 벗어나지 않게 해서 지도를 잃어버리지 않도록 함
+  const cx = clamp(view.x + view.w / 2 - dx * u, MAP.x, MAP.x + MAP.width);
+  const cy = clamp(view.y + view.h / 2 - dy * u, MAP.y, MAP.y + MAP.height);
+  setView({ x: cx - view.w / 2, y: cy - view.h / 2, w: view.w, h: view.h });
+}
+
+function glide(vx, vy) {
+  vx *= PUSH; vy *= PUSH;
+  let prev = performance.now();
+  const step = now => {
+    const dt = Math.min(50, now - prev); prev = now;
+    panBy(vx * dt, vy * dt);
+    const f = Math.pow(FRICTION, dt / 16.7);   // 화면 주사율과 상관없이 같은 비율로 느려지게
+    vx *= f; vy *= f;
+    if (Math.hypot(vx, vy) > MIN_SPEED) glideFrame = requestAnimationFrame(step);
+  };
+  glideFrame = requestAnimationFrame(step);
+}
+
+svg.addEventListener("pointerdown", e => {
+  dragged = false;
+  stopGlide();   // 미끄러지는 중에 누르면 바로 멈춤
+  if (e.button !== 0 || !e.isPrimary || e.target.closest(".area:not(.current)")) return;
+  drag = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, vx: 0, vy: 0 };
+});
+window.addEventListener("pointermove", e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  if (!dragged) {
+    if (Math.hypot(dx, dy) < 5) return;   // 살짝 흔들린 것은 클릭으로 봄
+    dragged = true;
+    cancelAnimationFrame(frame);
+    svg.setPointerCapture(drag.id);
+    svg.classList.add("dragging");
+  }
+  const mx = dx * DRAG_SPEED, my = dy * DRAG_SPEED;
+  panBy(mx, my);
+  // 끄는 속도 기록 (최근 움직임에 더 무게를 둠)
+  const dt = Math.max(1, e.timeStamp - drag.t);
+  drag.vx = drag.vx * .3 + (mx / dt) * .7;
+  drag.vy = drag.vy * .3 + (my / dt) * .7;
+  drag.x = e.clientX; drag.y = e.clientY; drag.t = e.timeStamp;
+});
+function endDrag(e) {
+  // 놓기 직전에 멈춰 있었으면(0.08초 이상) 미끄러지지 않음
+  if (drag && dragged && e.type === "pointerup" && e.timeStamp - drag.t < 80) glide(drag.vx, drag.vy);
+  drag = null; svg.classList.remove("dragging");
+}
+window.addEventListener("pointerup", endDrag);
+window.addEventListener("pointercancel", endDrag);
+
+/* 마우스 휠로 확대·축소 (마우스가 있는 지점을 기준으로) */
+const WHEEL_SPEED = 0.0015;        // 클수록 휠 한 번에 많이 확대됨
+const MIN_W = MAP.width / 15;      // 최대로 확대했을 때의 화면 폭
+const MAX_W = MAP.width * 1.5;     // 최대로 축소했을 때의 화면 폭
+svg.addEventListener("wheel", e => {
+  e.preventDefault();
+  cancelAnimationFrame(frame);
+  stopGlide();
+  const box = svg.getBoundingClientRect();
+  const u = Math.max(view.w / box.width, view.h / box.height);
+  // 마우스 아래 지도 좌표
+  const px = view.x + view.w / 2 + (e.clientX - box.left - box.width / 2) * u;
+  const py = view.y + view.h / 2 + (e.clientY - box.top - box.height / 2) * u;
+  const delta = e.deltaY * (e.deltaMode === 1 ? 33 : 1);
+  const w = clamp(view.w * Math.exp(delta * WHEEL_SPEED), MIN_W, MAX_W);
+  const k = w / view.w;
+  const cx = clamp(px - (px - (view.x + view.w / 2)) * k, MAP.x, MAP.x + MAP.width);
+  const cy = clamp(py - (py - (view.y + view.h / 2)) * k, MAP.y, MAP.y + MAP.height);
+  setView({ x: cx - w / 2, y: cy - (view.h * k) / 2, w, h: view.h * k });
+}, { passive: false });
+
+svg.addEventListener("click", e => {
+  if (dragged) return;
+  if (!inside && e.target.closest(".sea, .land")) openWorld();   // 우주에서 배를 누르면 안으로 들어감
+  else back();                                              // 빈 곳을 누르면 한 단계 뒤로
+});
+$("back").addEventListener("click", back);
+document.addEventListener("keydown", e => { if (e.key === "Escape") back(); });
+new ResizeObserver(() => setView(view)).observe(svg);
+
+/* ========== 우주 배경: 별 ==========
+   별은 세 겹(먼 별/중간 별/가까운 별)이고, 지도를 움직이면 가까운 별일수록 더 많이 따라 움직여 깊이감이 납니다.
+   가끔 별 하나가 제자리에서 반짝 빛납니다. */
+(() => {
+  const cv = $("space"), ctx = cv.getContext("2d");
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const STAR_DENSITY = 1 / 2200;   // 클수록 별이 많아짐 (많을수록 무거워짐)
+  const FPS = 30;                  // 별을 다시 그리는 횟수(초당). 낮을수록 가벼움
+  const TINTS = ["255,255,255", "200,220,255", "160,195,255", "255,240,220"];
+  const GLINT_MS = 900;               // 한 번 반짝이는 데 걸리는 시간
+  const GLINT_GAP = [500, 1800];      // 다음 반짝임까지 기다리는 시간 (최소, 최대)
+  const GLINT_SIZE = [12, 22];       // 반짝이 별 크기 (최소, 최대)
+  const GLINT_MAX = 3;                // 동시에 반짝이는 별 최대 개수
+  let W = 0, H = 0, dpr = 1, stars = [], glints = [], nextGlint = 800, last = 0;
+
+  // 별 모양을 색마다 한 번만 그려 두고 찍어 냄 (매번 원을 그리는 것보다 훨씬 가벼움)
+  const SPRITE = 32;
+  const sprites = TINTS.map(tint => {
+    const c = document.createElement("canvas");
+    c.width = c.height = SPRITE;
+    const g = c.getContext("2d"), m = SPRITE / 2;
+    const grad = g.createRadialGradient(m, m, 0, m, m, m);
+    grad.addColorStop(0, `rgba(${tint},1)`);
+    grad.addColorStop(.12, `rgba(${tint},1)`);
+    grad.addColorStop(.3, `rgba(${tint},.25)`);
+    grad.addColorStop(1, `rgba(${tint},0)`);
+    g.fillStyle = grad; g.fillRect(0, 0, SPRITE, SPRITE);
+    return c;
+  });
+
+  function build() {
+    dpr = Math.min(1.5, devicePixelRatio || 1);
+    W = cv.clientWidth; H = cv.clientHeight;
+    cv.width = W * dpr; cv.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const n = Math.round(W * H * STAR_DENSITY);
+    stars = Array.from({ length: n }, () => {
+      const depth = Math.random() ** 2;            // 대부분은 먼 별
+      const r = .4 + depth * 1.4 + (Math.random() < .03 ? 1 : 0);
+      return {
+        x: Math.random() * W, y: Math.random() * H, depth,
+        size: r * 8,                                // 스프라이트 크기 (빛 번짐 포함)
+        a: .35 + Math.random() * .6,
+        speed: .5 + Math.random() * 2.5, phase: Math.random() * Math.PI * 2,
+        img: sprites[Math.random() * sprites.length | 0], px: 0, py: 0
+      };
+    });
+  }
+
+  function draw(now) {
+    if (!still) requestAnimationFrame(draw);
+    if (!still && now - last < 1000 / FPS) return;
+    last = now;
+    ctx.clearRect(0, 0, W, H);
+    // 지도 이동·확대에 따른 시차(패럴랙스)
+    const zf = (full.w / view.w) ** .3;
+    const ox = (view.x + view.w / 2 - (full.x + full.w / 2)) / full.w * zf;
+    const oy = (view.y + view.h / 2 - (full.y + full.h / 2)) / full.h * zf;
+    const sec = now / 1000;
+    for (const s of stars) {
+      const shift = 20 + s.depth * 120;
+      let x = (s.x - ox * shift) % W; if (x < 0) x += W;
+      let y = (s.y - oy * shift) % H; if (y < 0) y += H;
+      s.px = x; s.py = y;
+      ctx.globalAlpha = still ? s.a : s.a * (.6 + .4 * Math.sin(sec * s.speed + s.phase));
+      ctx.drawImage(s.img, x - s.size / 2, y - s.size / 2, s.size, s.size);
+    }
+    // 제자리 반짝임: 가끔 별이 만화처럼 "반짝!" 튀어나와 제자리에서 돌다가 쏙 사라짐
+    if (!still) {
+      if (glints.length < GLINT_MAX && now > nextGlint && stars.length) {
+        glints.push({ x: Math.random() * W, y: Math.random() * H, t: now,   // 우주 배경 아무 곳에서나
+                      size: GLINT_SIZE[0] + Math.random() * (GLINT_SIZE[1] - GLINT_SIZE[0]),
+                      spin: Math.random() < .5 ? 1 : -1 });
+        nextGlint = now + GLINT_GAP[0] + Math.random() * (GLINT_GAP[1] - GLINT_GAP[0]);
+      }
+      glints = glints.filter(g => now - g.t < GLINT_MS);
+      ctx.globalAlpha = 1;
+      for (const g of glints) {
+        const p = (now - g.t) / GLINT_MS;
+        // 크기: 앞 30% 동안 살짝 넘치게 튀어나오고(뿅), 끝 40% 동안 작아지며 사라짐
+        const k = p < .3 ? backOut(p / .3) : p < .6 ? 1 : 1 - easeIn((p - .6) / .4);
+        const rot = g.spin * (Math.PI / 2) * easeOut(p);   // 제자리에서 90도 돌기
+        sparkle(g.x, g.y, g.size * k, rot);
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  const backOut = t => { const c = 2.2; return 1 + (c + 1) * (t - 1) ** 3 + c * (t - 1) ** 2; };
+  const easeOut = t => 1 - (1 - t) ** 3;
+  const easeIn = t => t * t * t;
+
+  // 뾰족한 별빛(✦): 긴 빛줄기 4개 + 사이사이 짧은 빛줄기 4개, 번짐 없이 또렷한 면 + 테두리 → 애니메이션 느낌
+  const SHORT_RAY = .38;   // 짧은 빛줄기 길이 (긴 빛줄기 대비)
+  const PINCH = .05;       // 빛줄기가 가운데로 오목하게 파이는 정도. 작을수록 가늘고 뾰족함
+  function sparkle(x, y, r, rot) {
+    if (r <= .5) return;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(rot);
+    ctx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4, b = a + Math.PI / 4, c = a + Math.PI / 8;
+      const ra = i % 2 ? r * SHORT_RAY : r, rb = i % 2 ? r : r * SHORT_RAY;
+      if (i === 0) ctx.moveTo(ra, 0);
+      ctx.quadraticCurveTo(Math.cos(c) * r * PINCH, Math.sin(c) * r * PINCH, Math.cos(b) * rb, Math.sin(b) * rb);
+    }
+    ctx.closePath();
+    ctx.lineJoin = "round";
+    ctx.lineWidth = 3; ctx.strokeStyle = "#8EC8FF"; ctx.stroke();   // 바깥 테두리
+    ctx.fillStyle = "#FFFFFF"; ctx.fill();
+    ctx.restore();
+  }
+
+  new ResizeObserver(() => { build(); if (still) draw(0); }).observe(cv);
+  build();
+  requestAnimationFrame(draw);
+})();
+
+/* ========== 우주 배경: 성운 굽기 ==========
+   노이즈 필터는 무거워서, 처음 한 번만 그림으로 구운 뒤 그 그림을 천천히 움직입니다. */
+(() => {
+  const src = $("nebula-src").cloneNode(true);
+  src.removeAttribute("id");
+  src.setAttribute("width", 1000);
+  src.setAttribute("height", 1000);
+  const img = new Image();
+  // 화면 크기에 맞는 해상도로 구워야 예전처럼 선명함
+  const box = $("stage").getBoundingClientRect();
+  const S = Math.min(2400, Math.ceil(Math.max(box.width, box.height, 800) * 1.1 * Math.min(2, devicePixelRatio || 1)));
+  src.setAttribute("width", S);
+  src.setAttribute("height", S);
+  img.onload = () => {
+    const cv = $("nebula");
+    cv.width = cv.height = S;
+    cv.getContext("2d").drawImage(img, 0, 0, S, S);
+    cv.classList.add("ready");
+  };
+  // 혹시 굽기에 실패하면 원래 방식(무겁지만 확실함)으로 보여 줌
+  img.onerror = () => { $("nebula-src").style.display = "block"; };
+  img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(src));
+})();
+
+/* ========== 로딩 화면 숨기기 (직접 작성) 시작 ========== */
+function hideLoading() {
+  // 지도가 준비되면 자동으로 한 번 호출됩니다.
+}
+/* ========== 로딩 화면 숨기기 끝 ========== */
+
+/* 사이트의 선원 정보에서 "지도에서 보기"를 누르면 그 구역으로 바로 확대 */
+window.addEventListener("message", e => {
+  const name = e.source === window.parent && e.data && e.data.openArea;
+  if (!name) return;
+  for (const f of FLOORS) {
+    const item = f.children.find(c => c.name === name);
+    if (!item) continue;
+    if (f !== WORLD) { WORLD = f; buildFloor(); }
+    openZone(item);
+    return;
+  }
+});
+
+setView(outsideView);
+render();
+
+window.addEventListener("load", hideLoading);
+</script>
+</body>
+</html>

@@ -1,0 +1,7 @@
+/* ===== 사이트 글꼴: 경기천년체 (fonts 폴더) =====
+   제목·본문 모두 경기천년제목 (Light 300 / Medium 500 / Bold 700)
+   보통 굵기(400) 글자는 Medium, 600 이상은 Bold로 나옵니다.
+   이 파일을 각 페이지 <head>에서 site.css보다 먼저 불러옵니다. */
+@font-face { font-family: "Gyeonggi Title"; src: url("../fonts/GyeonggiTitle-Light.woff") format("woff");  font-weight: 300; font-display: swap; }
+@font-face { font-family: "Gyeonggi Title"; src: url("../fonts/GyeonggiTitle-Medium.woff") format("woff"); font-weight: 500; font-display: swap; }
+@font-face { font-family: "Gyeonggi Title"; src: url("../fonts/GyeonggiTitle-Bold.woff") format("woff");   font-weight: 700; font-display: swap; }
